@@ -52,11 +52,12 @@ def test_workday_uses_intern_filter(monkeypatch):
               {"facetParameter": "workerSubType", "values": [{"descriptor": "Intern (Fixed Term)", "id": "yes"}]},
               {"facetParameter": "locationMainGroup", "values": [
                   {"facetParameter": "locations", "values": [{"descriptor": "Student Centre", "id": "no"}]}]}]
-    calls = fake_workday(monkeypatch, total=150, facets=facets)
+    calls = fake_workday(monkeypatch, total=350, facets=facets)
     ats.workday("TD", "td|wd3|Site")
-    assert [c[2] for c in calls if c[1] == {"workerSubType": ["yes"]}] == list(range(0, 150, 20))
-    assert [c[1] for c in calls if c[1]] == [{"workerSubType": ["yes"]}] * 8
-    assert sum(c[0] == "intern" for c in calls) == 2  # shallow search for untagged roles
+    assert [c[2] for c in calls if c[1] == {"workerSubType": ["yes"]}] == list(range(0, 350, 20))
+    assert [c[1] for c in calls if c[1]] == [{"workerSubType": ["yes"]}] * 18
+    searches = [c[0] for c in calls if c[0]]  # a few keyword pages for untagged roles
+    assert [searches.count(t) for t in ("intern", "internship", "2027")] == [2, 5, 5]
 
 
 def test_workday_huge_board_without_filter_searches(monkeypatch):

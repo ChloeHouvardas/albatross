@@ -57,7 +57,9 @@ def ashby(company, slug):
 
 _STUDENT_FACET = re.compile(r"\bintern(s|ship|ships)?\b|\bco-?ops?\b|student|stagiaire|\bstages?\b|étudiant|apprentic", re.I)
 WD_TERMS = ("intern", "internship", "co-op", "stagiaire", "student")
-WD_READ_ALL = 100   # boards this small are read completely
+WD_READ_ALL = 300   # boards this small are read completely
+# extra searches on filtered boards, for internships the company didn't tag: (keyword, pages)
+WD_UNTAGGED = (("intern", 2), ("internship", 5), ("2027", 5))
 WD_READ_ALL_UNFILTERED = 1500  # without an intern/student filter, reading everything beats guessing keywords
 WD_PAGES = 10       # keyword search depth for the few huge boards without a filter
 
@@ -108,8 +110,8 @@ def workday(company, slug):
     elif filters := _student_facets(first.get("facets")):
         for param, ids in filters.items():
             read(facets={param: ids})
-        for term in ("intern", "co-op"):  # catches internships the company didn't tag
-            read(term, pages=2)
+        for term, pages in WD_UNTAGGED:
+            read(term, pages=pages)
     elif first["total"] <= WD_READ_ALL_UNFILTERED:
         read(first=first)
     else:
