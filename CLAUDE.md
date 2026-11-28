@@ -15,7 +15,7 @@ GitHub Actions (`.github/workflows/radar.yml`) runs `main.py` hourly 9am–9pm E
 ## Rules
 - A source's first successful run seeds silently (key in `seen.json["seeded"]`) — no alert floods.
 - Bump `RULES` in `main.py` after widening filters or readers: the next run sends every unsent matching role as one digest.
-- Software roles only (incl. forward deployed, AI developer); no QA/test, data/analytics or firmware. Summer 2027 or unstated term.
+- Software roles only (incl. forward deployed, AI developer); no QA/test or data-analytics roles. Summer 2027 or unstated term.
 - One source failing never stops the run; 3 consecutive failures → `#bot-health`.
 - >30 "new" matches from one source in one run are posted as a digest without individual phone pushes.
 - Never commit `.env` (holds real webhooks). Secrets live in repo secrets.

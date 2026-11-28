@@ -15,7 +15,7 @@
 - **GitHub lists:** [SimplifyJobs/Summer2027-Internships](https://github.com/SimplifyJobs/Summer2027-Internships) and [vanshb03/Summer2027-Internships](https://github.com/vanshb03/Summer2027-Internships) (both `.github/scripts/listings.json`, same format), and [negarprh/Canadian-Tech-Internships-2027](https://github.com/negarprh/Canadian-Tech-Internships-2027) (README table).
 
 ## What counts as a match (company pages)
-- **Role:** any Summer 2027 software/tech intern role: SWE, backend, frontend, full-stack, mobile (iOS/Android), infrastructure/platform, DevOps/SRE, security, quant (developer/researcher/trader) and "technology" intern programs. No PhD/MBA roles, no other terms, no QA/test, data/analytics or firmware roles, no non-tech roles (mechanical, marketing, sales, HR and similar).
+- **Role:** any Summer 2027 software/tech intern role: SWE, backend, frontend, full-stack, mobile (iOS/Android), infrastructure/platform, DevOps/SRE, security, quant (developer/researcher/trader) and "technology" intern programs. No PhD/MBA roles, no other terms, no QA/test or data-analytics roles, no non-tech roles (mechanical, marketing, sales, HR and similar).
 - **Location:** anywhere in Canada (Toronto, Vancouver and Montreal labelled 🔥), NYC, Bay Area/California, Seattle or Boston. Anything else is dropped.
 - GitHub list roles skip these filters (see `#repo-feed`).
 
