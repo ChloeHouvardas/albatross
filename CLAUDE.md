@@ -17,6 +17,7 @@ GitHub Actions (`.github/workflows/radar.yml`) runs `main.py` hourly 9am–9pm E
 - Bump `RULES` in `main.py` after widening filters or readers: the next run sends every unsent matching role as one digest.
 - Software roles only (incl. forward deployed, AI developer); no QA/test or data-analytics roles. Summer 2027 or unstated term.
 - One source failing never stops the run; 3 consecutive failures → `#bot-health`.
+- Workday sits behind Cloudflare, which refuses some GitHub runners (429). A blocked server is skipped after 5 boards in a row and those boards go first next run; `#bot-health` only hears about a board blocked for 13 runs.
 - >30 "new" matches from one source in one run are posted as a digest without individual phone pushes.
 - Never commit `.env` (holds real webhooks). Secrets live in repo secrets.
 

@@ -20,7 +20,7 @@ class Pacer:
     A 429 pauses that server and doubles its gap; a run of successes slowly narrows it again."""
     BASE = 1.0       # seconds between requests to one server
     OVERALL = 0.5    # seconds between any two Workday requests
-    SLOWEST = 8.0
+    SLOWEST = 2.0
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -45,7 +45,7 @@ class Pacer:
         with self.lock:
             self.stats[server][3] = time.monotonic()
             self.streak[server] = self.streak.get(server, 0) + 1
-            if self.streak[server] >= 40:
+            if self.streak[server] >= 20:
                 self.gap[server] = max(self.BASE, self.gap.get(server, self.BASE) * 0.8)
                 self.streak[server] = 0
 
@@ -74,27 +74,30 @@ def _retry_after(r):
         return 0.0
 
 
-def _req(method, url, **kw):
-    """Retry timeouts / 5xx once and rate limits (429) up to 3x — transient blips shouldn't fail a source."""
+def _req(method, url, tries=None, **kw):
+    """Retry timeouts / 5xx once and rate limits (429) a few times — transient blips shouldn't fail a source.
+    Workday's 429s come from Cloudflare and tend to last for the whole run, so give up on those sooner."""
     m = _WORKDAY.match(url)
     server = m.group(1) if m else None
-    for attempt in range(4):
+    tries = tries or (3 if server else 4)
+    for attempt in range(tries):
         if server:
             pacer.wait(server)
         try:
             r = client.request(method, url, **kw)
             if r.status_code == 429:
-                pause = min(_retry_after(r) or (15 if server else 10) * 2 ** attempt, 120) + random.uniform(0, 5)
+                backoff = 3 * 3 ** attempt if server else 10 * 2 ** attempt
+                pause = min(_retry_after(r) or backoff, 60) + random.uniform(0, 3)
                 # the server header + body tell a real rate limit apart from a bot-protection challenge page
-                print(f"429 from {httpx.URL(url).host} (server={r.headers.get('server')}, "
-                      f"retry-after={r.headers.get('retry-after')}): {r.text[:120]!r}", flush=True)
+                print(f"429 from {httpx.URL(url).host} {method} (server={r.headers.get('server')}, "
+                      f"retry-after={r.headers.get('retry-after')})", flush=True)
                 if server:
                     pacer.throttled(server, pause)
-                if attempt < 3:
+                if attempt < tries - 1:
                     if not server:
                         time.sleep(pause)
                     continue
-            if r.status_code in (500, 502, 503, 504) and attempt == 0:
+            if r.status_code in (500, 502, 503, 504) and attempt == 0 and tries > 1:
                 time.sleep(3)
                 continue
             r.raise_for_status()
@@ -102,7 +105,7 @@ def _req(method, url, **kw):
                 pacer.ok(server)
             return r
         except (httpx.TimeoutException, httpx.TransportError):
-            if attempt:
+            if attempt or tries == 1:
                 raise
             time.sleep(3)
 

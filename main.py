@@ -28,6 +28,9 @@ FLOOD_CAP = 30       # more new matches than this from one source in one run -> 
 RULES = 2            # bump when matching or reading changes widely: the next run digests every role not sent yet
 PUSH_CAP = 8         # individual phone pushes per run before collapsing into one summary push
 FAIL_ALERT_AT = 3    # consecutive failures before #bot-health hears about it
+BLOCK_ALERT_AT = 13  # same, for Workday blocking us: it depends on the runner, so only a full day of it matters
+GIVE_UP_AFTER = 5    # boards in a row blocked on one Workday server -> leave that server alone for now
+WORKDAY_MINUTES = 40  # Workday boards not reached by then wait for the next run
 
 
 def load(path, default):
@@ -59,8 +62,14 @@ def lane(key):
     return key.split("|")[1] if "workday:" in key else None
 
 
-def run_all(tasks, retries=1):
-    results, errors = {}, {}
+def blocked(error):
+    return "429" in error or error.startswith("Blocked")
+
+
+def run_all(tasks, retries=1, behind=None):
+    """behind: {key: failed runs in a row}; those Workday boards are read first."""
+    results, errors, behind = {}, {}, behind or {}
+    deadline = time.monotonic() + WORKDAY_MINUTES * 60
 
     def one(t):
         key, _, fn = t
@@ -70,6 +79,17 @@ def run_all(tasks, retries=1):
         except Exception as e:  # one broken source must never stop the run
             errors[key] = f"{type(e).__name__}: {str(e)[:200]}"
 
+    def read_lane(queue):
+        in_a_row = 0
+        for t in queue:
+            if in_a_row >= GIVE_UP_AFTER:
+                errors[t[0]] = "Blocked: skipped after repeated 429s from this Workday server"
+            elif time.monotonic() > deadline:
+                errors[t[0]] = "Blocked: out of time this run"
+            else:
+                one(t)
+                in_a_row = in_a_row + 1 if blocked(errors.get(t[0], "")) else 0
+
     todo = list(tasks)
     for _ in range(retries + 1):
         lanes = {}
@@ -78,8 +98,9 @@ def run_all(tasks, retries=1):
         free = lanes.pop(None, [])
         for queue in lanes.values():
             random.shuffle(queue)  # so the same boards don't always go last
+            queue.sort(key=lambda t: -behind.get(t[0], 0))
         with ThreadPoolExecutor(max_workers=24) as pool, ThreadPoolExecutor(max_workers=len(lanes) or 1) as slow:
-            waiting = [slow.submit(lambda q: [one(t) for t in q], q) for q in lanes.values()]
+            waiting = [slow.submit(read_lane, q) for q in lanes.values()]
             list(pool.map(one, free))
             for w in waiting:
                 w.result()
@@ -284,7 +305,7 @@ def main():
     ca_tasks = build_tasks(ca_companies, args.only, CA_LISTS, "ca:") if metro_on else []
     names = {k: n for k, n, _ in tasks + ca_tasks}
     t0 = time.time()
-    all_results, errors = run_all(tasks + ca_tasks)
+    all_results, errors = run_all(tasks + ca_tasks, behind=health["fails"])
     results = {k: v for k, v in all_results.items() if not k.startswith("ca:")}  # everything except the toronto channel
     print(f"fetched {len(all_results)}/{len(tasks) + len(ca_tasks)} sources in {time.time() - t0:.0f}s, {len(errors)} errors")
     for line in pacer.summary():
@@ -353,14 +374,17 @@ def main():
         fails.pop(key, None)
     for key, err in errors.items():
         fails[key] = fails.get(key, 0) + 1
-        if fails[key] == FAIL_ALERT_AT or (fails[key] > FAIL_ALERT_AT and fails[key] % 12 == 0):
+        limit = BLOCK_ALERT_AT if blocked(err) else FAIL_ALERT_AT
+        if fails[key] >= limit and (fails[key] - limit) % 13 == 0:
             broken.append(f"🔴 `{key}` ({names.get(key, '')}) failed {fails[key]} runs in a row: {err}")
     # heartbeat every run so silence means "broken", not "nothing new"
     took = time.time() - now
+    n_blocked = sum(blocked(e) for e in errors.values())
     notify.discord("health", [
         f"💓 {datetime.now(timezone.utc).strftime('%H:%M')} UTC — {len(all_results)}/{len(names)} sources OK in {took:.0f}s, "
         f"new: {len(company_new)} company / {len(repo_new)} repo-feed"
-        + (f", {len(errors)} errors" if errors else "")
+        + (f", {n_blocked} boards blocked by Workday (retried next run)" if n_blocked else "")
+        + (f", {len(errors) - n_blocked} errors" if len(errors) > n_blocked else "")
     ] + broken)
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -368,7 +392,8 @@ def main():
         day_ago = now - 86400
         n_company = sum(1 for t in seen["company"].values() if t >= day_ago)
         n_repo = sum(1 for k, t in seen["repo"].items() if t >= day_ago and not k.startswith(("t:", "s:")))
-        failing = sorted(k for k, n in fails.items() if n >= FAIL_ALERT_AT)
+        failing = sorted(k for k, n in fails.items()
+                         if n >= (BLOCK_ALERT_AT if blocked(errors.get(k, "")) else FAIL_ALERT_AT))
         notify.discord("health", [
             f"📊 **Daily summary** — {len(all_results)}/{len(names)} sources OK. "
             f"Roles first seen in last 24h: {n_company} company / {n_repo} repo-feed (incl. seeding).",

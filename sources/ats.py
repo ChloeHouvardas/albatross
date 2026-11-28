@@ -118,7 +118,7 @@ def workday(company, slug):
         for term in WD_TERMS:
             read(term, pages=WD_PAGES)
 
-    out = []
+    out, details_work = [], True
     for path, j in posts.items():
         loc = j.get("locationsText") or ""
         if re.match(r"\d+ Locations?$", loc):
@@ -126,7 +126,10 @@ def workday(company, slug):
         job = Job("workday", company, path.rsplit("_", 1)[-1], j.get("title", ""), f"{base}/{site}{path}", [loc],
                   extra=" ".join(j.get("bulletFields") or []))
         if is_target_role(job.title) and is_summer_2027(job) and not is_recognised(loc):
-            job.locations = _workday_locations(api + path) or job.locations
+            found = _workday_locations(api + path) if details_work else []
+            details_work = bool(found)  # once one is refused, stop asking this board
+            # fallback: the link itself names the main location, e.g. /job/US-CA-Santa-Clara/...
+            job.locations = found or [loc if loc else path.split("/")[-2].replace("-", " ")]
         out.append(job)
     return out
 
@@ -134,7 +137,7 @@ def workday(company, slug):
 def _workday_locations(url):
     """The list only says '3 Locations' (or a building name); the posting itself has the real places."""
     try:
-        info = get_json(url)["jobPostingInfo"]
+        info = get_json(url, tries=1)["jobPostingInfo"]
     except Exception:  # a missing detail shouldn't fail the whole board
         return []
     country = (info.get("country") or {}).get("descriptor", "")

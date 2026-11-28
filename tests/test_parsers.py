@@ -205,3 +205,17 @@ def test_icims_searches_coop_and_stops_when_pages_run_out(monkeypatch):
     monkeypatch.setattr(ats, "get_text", fake)
     assert [j.native_id for j in ats.icims("SIG", "h.icims.com")] == ["1", "2"]
     assert calls == [("intern", 0), ("intern", 1), ("co-op", 0), ("co-op", 1)]
+
+
+def test_workday_falls_back_to_the_link_when_details_are_refused(monkeypatch):
+    asked = []
+    monkeypatch.setattr(ats, "post_json", lambda url, body, **kw: {"total": 2, "jobPostings": [
+        {"title": "Software Engineer Intern", "externalPath": f"/job/US-CA-Santa-Clara/SWE_R{n}",
+         "locationsText": "5 Locations"} for n in (1, 2)]})
+
+    def refuse(url, **kw):
+        asked.append(url)
+        raise RuntimeError("429")
+    monkeypatch.setattr(ats, "get_json", refuse)
+    jobs = ats.workday("NVIDIA", "nvidia|wd5|Site")
+    assert [j.locations for j in jobs] == [["US CA Santa Clara"]] * 2 and len(asked) == 1

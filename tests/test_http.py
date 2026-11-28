@@ -17,7 +17,7 @@ def test_pacer_slows_down_and_recovers(monkeypatch):
     p.throttled("wd3", 30)
     p.wait("wd3")
     assert clock[0] >= 131.5 and p.gap["wd3"] == 2.0
-    for _ in range(40):
+    for _ in range(20):
         p.ok("wd3")
     assert p.gap["wd3"] == 1.6
 
@@ -48,3 +48,19 @@ def test_failed_sources_are_retried_once():
     results, errors = main.run_all([("workday:a|wd3|x", "A", source("flaky", 1)), ("lever:b", "B", source("dead", 9))])
     assert list(results) == ["workday:a|wd3|x"] and list(errors) == ["lever:b"]
     assert attempts == {"flaky": 2, "dead": 2}
+
+
+def test_blocked_server_is_left_alone_and_lagging_boards_go_first(monkeypatch):
+    monkeypatch.setattr(main, "GIVE_UP_AFTER", 2)
+    calls = []
+
+    def board(name):
+        def fn():
+            calls.append(name)
+            raise RuntimeError("429 Too Many Requests")
+        return fn
+
+    tasks = [(f"workday:{n}|wd3|s", n, board(n)) for n in "abcd"]
+    _, errors = main.run_all(tasks, retries=0, behind={"workday:c|wd3|s": 5, "workday:d|wd3|s": 2})
+    assert calls == ["c", "d"]
+    assert len(errors) == 4 and all(main.blocked(e) for e in errors.values())
