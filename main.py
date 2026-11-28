@@ -1,6 +1,7 @@
 """Intern Radar: fetch -> filter -> dedupe -> notify -> save."""
 import argparse
 import json
+import random
 import re
 import time
 import traceback
@@ -16,6 +17,7 @@ from jobs import Job, norm_url
 from sources import custom
 from sources.ats import FETCHERS
 from sources.github_lists import CA_LISTS, INTERN_ONLY, LISTS
+from sources.http import pacer
 
 ROOT = Path(__file__).parent
 SEEN = ROOT / "data" / "seen.json"
@@ -51,23 +53,38 @@ def build_tasks(companies, only=None, lists=LISTS, prefix=""):
     return tasks
 
 
-def run_all(tasks):
+def lane(key):
+    """Workday boards share a rate limit per server, so each server's boards are read one at a time."""
+    return key.split("|")[1] if "workday:" in key else None
+
+
+def run_all(tasks, retries=1):
     results, errors = {}, {}
 
     def one(t):
         key, _, fn = t
-        start = time.time()
         try:
-            return key, fn(), None, time.time() - start
+            results[key] = fn()
+            errors.pop(key, None)
         except Exception as e:  # one broken source must never stop the run
-            return key, None, f"{type(e).__name__}: {str(e)[:200]}", time.time() - start
+            errors[key] = f"{type(e).__name__}: {str(e)[:200]}"
 
-    with ThreadPoolExecutor(max_workers=24) as pool:
-        for key, jobs, err, secs in pool.map(one, tasks):
-            if err:
-                errors[key] = err
-            else:
-                results[key] = jobs
+    todo = list(tasks)
+    for _ in range(retries + 1):
+        lanes = {}
+        for t in todo:
+            lanes.setdefault(lane(t[0]), []).append(t)
+        free = lanes.pop(None, [])
+        for queue in lanes.values():
+            random.shuffle(queue)  # so the same boards don't always go last
+        with ThreadPoolExecutor(max_workers=24) as pool, ThreadPoolExecutor(max_workers=len(lanes) or 1) as slow:
+            waiting = [slow.submit(lambda q: [one(t) for t in q], q) for q in lanes.values()]
+            list(pool.map(one, free))
+            for w in waiting:
+                w.result()
+        todo = [t for t in todo if t[0] in errors]
+        if not todo:
+            break
     return results, errors
 
 
@@ -217,6 +234,8 @@ def main():
     all_results, errors = run_all(tasks + ca_tasks)
     results = {k: v for k, v in all_results.items() if not k.startswith("ca:")}  # everything except the toronto channel
     print(f"fetched {len(all_results)}/{len(tasks) + len(ca_tasks)} sources in {time.time() - t0:.0f}s, {len(errors)} errors")
+    for line in pacer.summary():
+        print(line)
     if args.flood:
         for key, err in sorted(errors.items()):
             print(f"ERROR {key}: {err}")
