@@ -27,6 +27,7 @@ EXCLUDE = re.compile(
 # Wrong field or discipline, unless the title is plainly a SOFTWARE one.
 OFF_TOPIC = re.compile(
     r"mechanical|electrical|civil|chemical|manufactur|hardware|industrial|mechatronic|"
+    r"mining|geolog|metallurg|petroleum|municipal|maintenance|packaging|power systems|"
     r"marketing|\bsales\b|human resources|\bhr\b|talent|people|account(ing|ant)|legal|counsel|"
     r"business (analyst|develop)|communications|\bfinance\b(?! tech)|audit|tax\b|supply chain|procurement|"
     r"operations intern|clinical|nurs|pharma|facilities|construction|environmental|aerospace|propulsion|avionics|"
@@ -35,7 +36,7 @@ OFF_TOPIC = re.compile(
     r"business operations engineer|operations engineering|investment banking|\bm&a\b|wealth|insurance|actuar", re.I)
 
 OTHER_TERM = re.compile(
-    r"\b(fall|autumn|winter|spring)\b|\b(automne|hiver|printemps)\b|"
+    r"\b(fall|autumn|winter|spring)\b|\b(automne|hiver|printemps)\b|\b(january|janvier|jan\.?)\s*2027\b|"
     # a term written as months that starts in December or January ("January to June 2027")
     r"\b(dec(ember)?|jan(uary)?|décembre|janvier)\b[\s,]*(20\d\d)?\s*(to\b|-|–|—|à\b)", re.I)
 OLD_YEAR = re.compile(r"\b20(2[0-68-9])\b")
@@ -82,7 +83,7 @@ US = re.compile(
     r"california|\bca\b|san francisco|\bsf\b|bay area|palo alto|mountain view|menlo park|sunnyvale|san jose|"
     r"santa clara|cupertino|redwood city|san mateo|foster city|south san francisco|oakland|berkeley|emeryville|"
     r"san bruno|fremont|milpitas|los angeles|santa monica|culver city|playa vista|irvine|san diego|hawthorne|el segundo|"
-    r"seattle|bellevue|redmond|kirkland|\bwa\b|washington state|"
+    r"seattle|bellevue|redmond|kirkland|\bwa\b|washington state|washington, (us\b|united states)|"
     r"boston|cambridge, ma|\bma\b|massachusetts|somerville|waltham", re.I)
 FOREIGN = re.compile(
     r"costa rica|mexico|brazil|argentina|colombia|chile|peru|india|china|japan|korea|taiwan|singapore|"
@@ -97,7 +98,8 @@ GENERIC_US = re.compile(r"^(remote|united states|usa|us|u\.s\.|north america|rem
 def is_canada(location: str) -> bool:
     if FOREIGN.search(location) or not CANADA.search(location):
         return False
-    return "canada" in location.lower() or not US_STATE.search(location)
+    # "Vancouver, Washington, United States of America" and "Waterloo, IA" are not Canadian
+    return "canada" in location.lower() or not (US_STATE.search(location) or AMERICAN.search(location))
 
 
 def is_recognised(location: str) -> bool:

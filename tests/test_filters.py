@@ -178,3 +178,21 @@ def test_laval_france_is_not_canada():
 ])
 def test_french_stage(title, ok):
     assert is_target_role(title) is ok
+
+
+def test_us_vancouver_spelled_out_is_not_canada():
+    loc = ["Vancouver, Washington, United States of America"]
+    assert matches_canada(job("Software Engineer Intern", loc)) is None
+    assert location_label(job("x", loc)) == "🇺🇸 US"
+
+
+@pytest.mark.parametrize("title", [
+    "January 2027 Mining and Geology Systems Co-op", "May 2027 Mining Engineering Co-op",
+    "Intern, Maintenance & Reliability", "Co-op or Intern, Full-Stack Developer (January 2027)",
+])
+def test_off_topic_and_january_roles_from_dry_run(title):
+    assert matches(job(title, ["Toronto, ON"])) is None
+
+
+def test_summer_role_mentioning_january_still_counts():
+    assert is_summer_2027(job("Software Intern, Summer 2027 (apply by January 2027)"))
