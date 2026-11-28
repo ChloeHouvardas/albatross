@@ -290,9 +290,11 @@ def eightfold_pcsx(company, slug):
 def icims(company, slug):
     """iCIMS career portal search pages. slug = host, e.g. 'careers-sig.icims.com'."""
     out, seen = [], set()
-    for page in range(0, 10):
+    for term, page in ((t, p) for t in ("intern", "co-op") for p in range(10)):
+        if page and not new:  # this keyword has no more pages
+            continue
         h = get_text(f"https://{slug}/jobs/search",
-                     params={"ss": 1, "searchKeyword": "intern", "in_iframe": 1, "pr": page})
+                     params={"ss": 1, "searchKeyword": term, "in_iframe": 1, "pr": page})
         links = list(re.finditer(rf'href="(https://{re.escape(slug)}/jobs/(\d+)/[^"]+)"', h))
         new = 0
         for i, m in enumerate(links):
@@ -308,8 +310,6 @@ def icims(company, slug):
             text = _clean(chunk)
             loc = re.search(r"Location\s*:?\s*((?:[A-Z]{2}-[\w .-]+(?:\s*\|\s*)?)+|[^|]{3,60}?)(?=\s{2}|$| [A-Z][a-z]+ [A-Z][a-z]+\b)", text)
             out.append(Job("icims", company, jid, _clean(title.group(1)), url, [loc.group(1).strip() if loc else ""]))
-        if new == 0:
-            break
     return out
 
 

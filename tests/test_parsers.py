@@ -192,3 +192,15 @@ def test_whos_readme_skips_new_grad_and_closed():
 """
     [j] = github_lists.parse_whos(md)
     assert (j.company, j.title, j.locations) == ("Tecsys Inc.", "Intern - Developer", ["Montreal"])
+
+
+def test_icims_searches_coop_and_stops_when_pages_run_out(monkeypatch):
+    calls = []
+
+    def fake(url, params, **kw):
+        calls.append((params["searchKeyword"], params["pr"]))
+        n = {"intern": "1", "co-op": "2"}[params["searchKeyword"]]
+        return f'<a href="https://h.icims.com/jobs/{n}/x/job"><h3>Software {n}</h3></a>'
+    monkeypatch.setattr(ats, "get_text", fake)
+    assert [j.native_id for j in ats.icims("SIG", "h.icims.com")] == ["1", "2"]
+    assert calls == [("intern", 0), ("intern", 1), ("co-op", 0), ("co-op", 1)]
