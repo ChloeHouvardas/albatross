@@ -59,6 +59,13 @@ def test_workday_uses_intern_filter(monkeypatch):
     assert sum(c[0] == "intern" for c in calls) == 2  # shallow search for untagged roles
 
 
+def test_workday_huge_board_without_filter_searches(monkeypatch):
+    calls = fake_workday(monkeypatch, total=1600)
+    ats.workday("X", "x|wd1|Site")
+    assert {c[0] for c in calls} == {"", *ats.WD_TERMS}
+    assert max(c[2] for c in calls) == 180  # 10 pages per keyword
+
+
 def test_workday_multi_location_reads_the_posting(monkeypatch):
     monkeypatch.setattr(ats, "post_json", lambda url, body, **kw: {"total": 1, "jobPostings": [
         {"title": "Software Engineer Intern", "externalPath": "/job/Toronto/SWE-Intern_R123", "locationsText": "3 Locations"}]})
