@@ -1,10 +1,11 @@
 """Public job-board feeds. Each fetcher: (company_name, slug) -> list[Job]."""
 from datetime import datetime
 
-from jobs import Job
 import html as htmllib
 import re
 
+from filters import is_recognised, is_summer_2027, is_target_role
+from jobs import Job
 from sources.http import client, get_json, get_text, post_json
 
 
@@ -54,40 +55,102 @@ def ashby(company, slug):
     return out
 
 
-def workday(company, slug):
-    """slug = 'tenant|wdN|site' e.g. 'nvidia|wd5|NVIDIAExternalCareerSite'."""
-    tenant, wd, site = slug.split("|")
-    base = f"https://{tenant}.{wd}.myworkdayjobs.com"
-    out, seen = [], set()
-    for query in ("intern", "co-op", "summer analyst"):
-        offset = 0
-        while offset < 200:
-            data = post_json(f"{base}/wday/cxs/{tenant}/{site}/jobs",
-                             {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": query},
-                             headers={"Origin": base, "Referer": f"{base}/{site}", "Accept-Language": "en-US",
-                                      "Accept": "application/json", "Content-Type": "application/json"})
-            posts = data.get("jobPostings", [])
-            for j in posts:
-                path = j.get("externalPath", "")
-                if not path or path in seen:
-                    continue
-                seen.add(path)
-                loc = j.get("locationsText", "")
-                if loc and loc.split()[0].isdigit() and "location" in loc.lower():
-                    loc = ""  # "3 Locations" -> unknown
-                out.append(Job("workday", company, path.rsplit("_", 1)[-1], j.get("title", ""),
-                               f"{base}/{site}{path}", [loc], extra=" ".join(j.get("bulletFields") or [])))
-            offset += 20
-            if len(posts) < 20 or offset >= data.get("total", 0):
-                break
+_STUDENT_FACET = re.compile(r"\bintern(s|ship|ships)?\b|\bco-?ops?\b|student|stagiaire|\bstages?\b|étudiant|apprentic", re.I)
+WD_TERMS = ("intern", "internship", "co-op", "stagiaire", "student")
+WD_READ_ALL = 300   # boards this small are read completely
+# extra searches on filtered boards, for internships the company didn't tag: (keyword, pages)
+WD_UNTAGGED = (("intern", 2), ("internship", 5), ("2027", 5))
+WD_READ_ALL_UNFILTERED = 1500  # without an intern/student filter, reading everything beats guessing keywords
+WD_PAGES = 10       # keyword search depth for the few huge boards without a filter
+
+
+def _student_facets(facets):
+    """{facetParameter: [ids]} for values like 'Intern (Fixed Term)' or 'Co-op Student'. Facets can be nested."""
+    out = {}
+    for f in facets or []:
+        for v in f.get("values") or []:
+            if "facetParameter" in v:
+                out.update(_student_facets([v]))
+            elif (not f.get("facetParameter", "location").lower().startswith("location")
+                  and _STUDENT_FACET.search(v.get("descriptor") or "")):
+                out.setdefault(f["facetParameter"], []).append(v["id"])
     return out
 
 
+def workday(company, slug):
+    """slug = 'tenant|wdN|site' e.g. 'nvidia|wd5|NVIDIAExternalCareerSite'.
+
+    Workday's keyword search is loose ('intern' also finds 'internal') and ranked by relevance, so read the
+    board's own intern/student filter completely where it has one."""
+    tenant, wd, site = slug.split("|")
+    base = f"https://{tenant}.{wd}.myworkdayjobs.com"
+    api = f"{base}/wday/cxs/{tenant}/{site}"
+    headers = {"Origin": base, "Referer": f"{base}/{site}", "Accept-Language": "en-US",
+               "Accept": "application/json", "Content-Type": "application/json"}
+    posts = {}
+
+    def page(search, facets, offset):
+        data = post_json(f"{api}/jobs", {"appliedFacets": facets, "limit": 20, "offset": offset, "searchText": search},
+                         headers=headers)
+        for j in data.get("jobPostings", []):
+            if j.get("externalPath"):
+                posts.setdefault(j["externalPath"], j)
+        return data
+
+    def read(search="", facets=None, pages=100, first=None):
+        first = first or page(search, facets or {}, 0)
+        total = first.get("total", 0)  # only page 1 reports it; later pages say 0
+        for offset in range(20, min(total, pages * 20), 20):
+            if not page(search, facets or {}, offset).get("jobPostings"):
+                break
+
+    first = page("", {}, 0)
+    if first.get("total", 0) <= WD_READ_ALL:
+        read(first=first)
+    elif filters := _student_facets(first.get("facets")):
+        for param, ids in filters.items():
+            read(facets={param: ids})
+        for term, pages in WD_UNTAGGED:
+            read(term, pages=pages)
+    elif first["total"] <= WD_READ_ALL_UNFILTERED:
+        read(first=first)
+    else:
+        for term in WD_TERMS:
+            read(term, pages=WD_PAGES)
+
+    out, details_work = [], True
+    for path, j in posts.items():
+        loc = j.get("locationsText") or ""
+        if re.match(r"\d+ Locations?$", loc):
+            loc = ""
+        job = Job("workday", company, path.rsplit("_", 1)[-1], j.get("title", ""), f"{base}/{site}{path}", [loc],
+                  extra=" ".join(j.get("bulletFields") or []))
+        if is_target_role(job.title) and is_summer_2027(job) and not is_recognised(loc):
+            found = _workday_locations(api + path) if details_work else []
+            details_work = bool(found)  # once one is refused, stop asking this board
+            # fallback: the link itself names the main location, e.g. /job/US-CA-Santa-Clara/...
+            job.locations = found or [loc if loc else path.split("/")[-2].replace("-", " ")]
+        out.append(job)
+    return out
+
+
+def _workday_locations(url):
+    """The list only says '3 Locations' (or a building name); the posting itself has the real places."""
+    try:
+        info = get_json(url, tries=1)["jobPostingInfo"]
+    except Exception:  # a missing detail shouldn't fail the whole board
+        return []
+    country = (info.get("country") or {}).get("descriptor", "")
+    first = ", ".join(x for x in (info.get("location"), country) if x)
+    return [x for x in [first, *(info.get("additionalLocations") or [])] if x]
+
+
 def smartrecruiters(company, slug):
+    """Reads the whole board: a keyword search misses co-ops and French titles."""
     out, offset = [], 0
-    while offset < 500:
+    while offset < 10000:
         data = get_json(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
-                        params={"limit": 100, "offset": offset, "q": "intern"})
+                        params={"limit": 100, "offset": offset})
         for j in data.get("content", []):
             loc = j.get("location") or {}
             locs = [loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("region"), loc.get("country")) if x)]
@@ -133,23 +196,27 @@ def recruitee(company, slug):
 
 
 def oracle(company, slug):
-    """Oracle HCM Candidate Experience. slug = 'host|siteNumber' e.g. 'jpmc.fa.oraclecloud.com|CX_1001'."""
+    """Oracle HCM Candidate Experience. slug = 'host|siteNumber' e.g. 'jpmc.fa.oraclecloud.com|CX_1001'.
+    Reads the whole board (200 per page): keyword search is loose and misses co-ops."""
     host, site = slug.split("|")
-    out, seen = [], set()
-    for kw in ("intern", "summer analyst"):
+    out, seen, offset = [], set(), 0
+    while offset < 20000:
         url = (f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions"
                f"?onlyData=true&expand=requisitionList.secondaryLocations"
-               f'&finder=findReqs;siteNumber={site},keyword="{kw}",limit=200,sortBy=POSTING_DATES_DESC')
-        data = get_json(url)
-        for item in data.get("items", []):
-            for j in item.get("requisitionList", []):
-                if j["Id"] in seen:
-                    continue
-                seen.add(j["Id"])
-                locs = [j.get("PrimaryLocation", "")] + [s.get("Name", "") for s in j.get("secondaryLocations") or []]
-                out.append(Job("oracle", company, str(j["Id"]), j["Title"],
-                               f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{j['Id']}",
-                               locs, _ts(j.get("PostedDate"))))
+               f"&finder=findReqs;siteNumber={site},limit=200,offset={offset},sortBy=POSTING_DATES_DESC")
+        item = (get_json(url).get("items") or [{}])[0]
+        rows = item.get("requisitionList") or []
+        for j in rows:
+            if j["Id"] in seen:
+                continue
+            seen.add(j["Id"])
+            locs = [j.get("PrimaryLocation", "")] + [s.get("Name", "") for s in j.get("secondaryLocations") or []]
+            out.append(Job("oracle", company, str(j["Id"]), j["Title"],
+                           f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{j['Id']}",
+                           locs, _ts(j.get("PostedDate"))))
+        offset += 200
+        if not rows or offset >= item.get("TotalJobsCount", 0):
+            break
     return out
 
 
@@ -228,9 +295,11 @@ def eightfold_pcsx(company, slug):
 def icims(company, slug):
     """iCIMS career portal search pages. slug = host, e.g. 'careers-sig.icims.com'."""
     out, seen = [], set()
-    for page in range(0, 10):
+    for term, page in ((t, p) for t in ("intern", "co-op") for p in range(10)):
+        if page and not new:  # this keyword has no more pages
+            continue
         h = get_text(f"https://{slug}/jobs/search",
-                     params={"ss": 1, "searchKeyword": "intern", "in_iframe": 1, "pr": page})
+                     params={"ss": 1, "searchKeyword": term, "in_iframe": 1, "pr": page})
         links = list(re.finditer(rf'href="(https://{re.escape(slug)}/jobs/(\d+)/[^"]+)"', h))
         new = 0
         for i, m in enumerate(links):
@@ -246,8 +315,6 @@ def icims(company, slug):
             text = _clean(chunk)
             loc = re.search(r"Location\s*:?\s*((?:[A-Z]{2}-[\w .-]+(?:\s*\|\s*)?)+|[^|]{3,60}?)(?=\s{2}|$| [A-Z][a-z]+ [A-Z][a-z]+\b)", text)
             out.append(Job("icims", company, jid, _clean(title.group(1)), url, [loc.group(1).strip() if loc else ""]))
-        if new == 0:
-            break
     return out
 
 
@@ -321,6 +388,29 @@ def atlassian(company, slug):
                 j.get("locations") or []) for j in data]
 
 
+def ukg(company, slug):
+    """UKG / UltiPro Canada boards. slug = 'tenant|board-guid' from recruiting.ultipro.ca/<tenant>/JobBoard/<guid>/."""
+    tenant, board = slug.split("|")
+    base = f"https://recruiting.ultipro.ca/{tenant}/JobBoard/{board}"
+    out, skip = [], 0
+    while skip < 1000:
+        d = post_json(f"{base}/JobBoardView/LoadSearchResults", {"opportunitySearch": {
+            "Top": 100, "Skip": skip, "QueryString": "", "OrderBy": [], "Filters": []}})
+        for j in d.get("opportunities") or []:
+            locs = []
+            for place in j.get("Locations") or []:
+                a = place.get("Address") or {}
+                locs.append(", ".join(x for x in (a.get("City"), (a.get("State") or {}).get("Code"),
+                                                  (a.get("Country") or {}).get("Name")) if x)
+                            or place.get("LocalizedName") or "")
+            out.append(Job("ukg", company, j["Id"], j["Title"], f"{base}/OpportunityDetail?opportunityId={j['Id']}",
+                           locs, _ts(j.get("PostedDate"))))
+        skip += 100
+        if skip >= d.get("totalCount", 0):
+            break
+    return out
+
+
 FETCHERS = {
     "greenhouse": greenhouse,
     "lever": lever,
@@ -341,4 +431,5 @@ FETCHERS = {
     "successfactors": successfactors,
     "radancy": radancy,
     "atlassian": atlassian,
+    "ukg": ukg,
 }

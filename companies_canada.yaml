@@ -185,3 +185,9 @@
 - {ats: bamboohr, name: Xradar, slug: xradar}
 - {ats: lever, name: Xsolla, slug: xsolla}
 - {ats: workable, name: Zaber Technologies, slug: zaber}
+- {ats: greenhouse, name: Brave, slug: brave}
+- {ats: lever, name: Elk Valley Resources, slug: evr}
+- {ats: workday, name: Siemens Healthineers, slug: 'onehealthineers|wd3|SHSJB'}
+- {ats: ukg, name: MDA Space, slug: 'MAC5000MCDW|7667adcc-47ae-477a-9183-0d8ef8bc0748'}
+- {ats: ukg, name: MDA, slug: 'MAC5000MCDW|664818ff-3594-4bec-9f30-3394e59e19f3'}
+- {ats: ukg, name: Mawer Investment Management, slug: 'MAW5000MAIM|3f78f9b9-d39a-d361-1db7-d1d2ab5df39b'}

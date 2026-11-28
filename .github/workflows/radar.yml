@@ -2,7 +2,8 @@ name: radar
 
 on:
   schedule:
-    - cron: "17 * * * *"   # hourly; GitHub often delays or drops scheduled runs, so hourly keeps us inside the 2h target
+    - cron: "17 9-20 * * *"   # backup for the self-scheduling loop below (GitHub often delays or drops cron runs)
+      timezone: "America/Toronto"
   workflow_dispatch:
     inputs:
       test_alert:
@@ -11,6 +12,10 @@ on:
         default: false
       flood:
         description: "Post every currently open role + listing to #dump (doesn't change seen roles)"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Fetch and print what would be sent: no posts, no commit"
         type: boolean
         default: false
       chain:
@@ -26,17 +31,40 @@ jobs:
   run:
     runs-on: ubuntu-latest
     concurrency:
-      group: radar
+      group: radar${{ inputs.dry_run && '-dry' || '' }}
       cancel-in-progress: false
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # latest seen.json, even if this run waited behind another
+          fetch-depth: 20
+      # Automatic runs only 9am-9pm Eastern (last one starts in the 9pm hour). Manual runs always go.
+      - name: Check the scraping window
+        id: gate
+        env:
+          CHAIN: ${{ inputs.chain }}
+        run: |
+          go=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$CHAIN" = true ]; then
+            hour=$((10#$(TZ=America/Toronto date +%H)))
+            if [ "$hour" -lt 9 ] || [ "$hour" -gt 21 ]; then go=false; echo "outside 9am-9pm Eastern: skipping"; fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last=$(git log -1 --format=%ct --grep='update seen roles')
+            if [ $(( $(date +%s) - ${last:-0} )) -lt 2400 ]; then go=false; echo "ran in the last 40 min: skipping"; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+        if: steps.gate.outputs.go == 'true'
       - name: Run radar
+        if: steps.gate.outputs.go == 'true'
         env:
           DISCORD_COMPANY: ${{ secrets.DISCORD_COMPANY }}
           DISCORD_REPO_FEED: ${{ secrets.DISCORD_REPO_FEED }}
@@ -44,9 +72,9 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DISCORD_DUMP: ${{ secrets.DISCORD_DUMP }}
           DISCORD_TORONTO: ${{ secrets.ALBATROSS_TORONTO }}
-        run: python main.py ${{ inputs.test_alert && '--test-alert' || '' }} ${{ inputs.flood && '--flood' || '' }}
+        run: python main.py ${{ inputs.test_alert && '--test-alert' || '' }} ${{ inputs.flood && '--flood' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - name: Save seen roles
-        if: ${{ !inputs.test_alert && !inputs.flood }}
+        if: ${{ steps.gate.outputs.go == 'true' && !inputs.test_alert && !inputs.flood && !inputs.dry_run }}
         run: |
           git config user.name "intern-radar"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -56,7 +84,7 @@ jobs:
           for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 5; done
           exit 1
 
-  # GitHub's cron never fires for this repo, so the loop re-dispatches itself: wait ~1h, then start
+  # GitHub's cron is unreliable for this repo, so the loop re-dispatches itself: wait for the next hour, then start
   # the next run (GITHUB_TOKEN may trigger workflow_dispatch). Separate job so manual runs aren't blocked.
   next:
     needs: run
@@ -70,5 +98,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sleep 3300
+          sleep $((3600 - $(date +%s) % 3600))
           gh workflow run radar -R ${{ github.repository }} -f chain=true

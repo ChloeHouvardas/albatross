@@ -1,6 +1,7 @@
 """Intern Radar: fetch -> filter -> dedupe -> notify -> save."""
 import argparse
 import json
+import random
 import re
 import time
 import traceback
@@ -11,20 +12,25 @@ from pathlib import Path
 import yaml
 
 import notify
-from filters import is_summer_2027, matches, matches_metro
+from filters import matches, matches_canada
 from jobs import Job, norm_url
 from sources import custom
 from sources.ats import FETCHERS
 from sources.github_lists import CA_LISTS, INTERN_ONLY, LISTS
+from sources.http import pacer
 
 ROOT = Path(__file__).parent
 SEEN = ROOT / "data" / "seen.json"
 HEALTH = ROOT / "data" / "health.json"
 ROLES = ROOT / "data" / "roles.json"   # tracker feed for the Google Sheet (scripts/tracker.gs)
 PRUNE_DAYS = 180
-FLOOD_CAP = 30       # more new matches than this from one source in one run = probably a feed change
+FLOOD_CAP = 30       # more new matches than this from one source in one run -> posted as a digest, no phone pushes
+RULES = 2            # bump when matching or reading changes widely: the next run digests every role not sent yet
 PUSH_CAP = 8         # individual phone pushes per run before collapsing into one summary push
 FAIL_ALERT_AT = 3    # consecutive failures before #bot-health hears about it
+BLOCK_ALERT_AT = 13  # same, for Workday blocking us: it depends on the runner, so only a full day of it matters
+GIVE_UP_AFTER = 5    # boards in a row blocked on one Workday server -> leave that server alone for now
+WORKDAY_MINUTES = 40  # Workday boards not reached by then wait for the next run
 
 
 def load(path, default):
@@ -51,23 +57,56 @@ def build_tasks(companies, only=None, lists=LISTS, prefix=""):
     return tasks
 
 
-def run_all(tasks):
-    results, errors = {}, {}
+def lane(key):
+    """Workday boards share a rate limit per server, so each server's boards are read one at a time."""
+    return key.split("|")[1] if "workday:" in key else None
+
+
+def blocked(error):
+    return "429" in error or error.startswith("Blocked")
+
+
+def run_all(tasks, retries=1, behind=None):
+    """behind: {key: failed runs in a row}; those Workday boards are read first."""
+    results, errors, behind = {}, {}, behind or {}
+    deadline = time.monotonic() + WORKDAY_MINUTES * 60
 
     def one(t):
         key, _, fn = t
-        start = time.time()
         try:
-            return key, fn(), None, time.time() - start
+            results[key] = fn()
+            errors.pop(key, None)
         except Exception as e:  # one broken source must never stop the run
-            return key, None, f"{type(e).__name__}: {str(e)[:200]}", time.time() - start
+            errors[key] = f"{type(e).__name__}: {str(e)[:200]}"
 
-    with ThreadPoolExecutor(max_workers=24) as pool:
-        for key, jobs, err, secs in pool.map(one, tasks):
-            if err:
-                errors[key] = err
+    def read_lane(queue):
+        in_a_row = 0
+        for t in queue:
+            if in_a_row >= GIVE_UP_AFTER:
+                errors[t[0]] = "Blocked: skipped after repeated 429s from this Workday server"
+            elif time.monotonic() > deadline:
+                errors[t[0]] = "Blocked: out of time this run"
             else:
-                results[key] = jobs
+                one(t)
+                in_a_row = in_a_row + 1 if blocked(errors.get(t[0], "")) else 0
+
+    todo = list(tasks)
+    for _ in range(retries + 1):
+        lanes = {}
+        for t in todo:
+            lanes.setdefault(lane(t[0]), []).append(t)
+        free = lanes.pop(None, [])
+        for queue in lanes.values():
+            random.shuffle(queue)  # so the same boards don't always go last
+            queue.sort(key=lambda t: -behind.get(t[0], 0))
+        with ThreadPoolExecutor(max_workers=24) as pool, ThreadPoolExecutor(max_workers=len(lanes) or 1) as slow:
+            waiting = [slow.submit(read_lane, q) for q in lanes.values()]
+            list(pool.map(one, free))
+            for w in waiting:
+                w.result()
+        todo = [t for t in todo if t[0] in errors]
+        if not todo:
+            break
     return results, errors
 
 
@@ -108,10 +147,68 @@ def flood(companies, tasks, results):
     notify.push("Intern Radar flood-fill done", f"{len(company)} company roles + {len(listings)} listings posted to #dump", priority=3)
 
 
-def metro_pass(results, seen, seeded_before, live, now):
-    """#albatross-toronto: matching roles in Toronto/Vancouver/Montreal from every source, own dedupe.
-    -> (new, backlog). backlog = everything open, only on the channel's first run."""
+def is_repeat(store, before, live, now, url_key, title_key, source):
+    """Has this role been handled? Same link, or same title from a *different* source (lists copy each other).
+    A new link with a repeated title from a source that already had it is a new posting.
+    before: the store's keys at the start of the run, so copies within one run still collapse."""
+    mark = f"s:{source}|{title_key}"
+    repeat = url_key in store or (title_key in store and mark not in before)
+    for k in (url_key, title_key, mark):
+        store.setdefault(k, now)
+        live.add(k)
+    return repeat
+
+
+def company_pass(results, seen, seeded, live, now, indirect, catchup=False):
+    """#company-roles and #repo-feed. Adds to `seeded`.
+    -> (new, digest, repo_new). digest = roles posted in bulk without a push each (catch-up or a very large batch)."""
+    new, digest, repo_new, digested = [], [], [], set()
+    repo_before = set(seen["repo"])
+    for key, jobs in results.items():
+        is_list = key.startswith("list:")
+        first = key not in seeded
+        src_new = []
+
+        if is_list:
+            for j in jobs:
+                # vansh uses short links, so also dedupe on company+title across lists
+                title_key = "t:" + norm_name(j.company) + "|" + norm_name(j.title)
+                if not is_repeat(seen["repo"], repo_before, live, now, norm_url(j.url), title_key, key) and not first:
+                    repo_new.append(j)
+            # fallback: listed roles at target companies that have no direct reader
+            jobs_for_company = [(j, l) for j in jobs
+                                if norm_name(j.company) in indirect and j.source != "negar" and (l := matches(j))]
+        else:
+            jobs_for_company = [(j, l) for j in jobs if (l := matches(j))]
+
+        for j, label in jobs_for_company:
+            k = norm_url(j.url) if is_list else j.id
+            live.add(k)
+            if k in seen["company"]:
+                continue
+            seen["company"][k] = now
+            if catchup or not first:
+                src_new.append((j, label))
+
+        if catchup or len(src_new) > FLOOD_CAP:
+            for j, label in src_new:
+                same = (norm_name(j.company), norm_name(j.title))
+                if same not in digested:
+                    digested.add(same)
+                    digest.append((j, label))
+        else:
+            new.extend(src_new)
+        seeded.add(key)
+        if first:
+            print(f"seeded {key}: {len(jobs)} jobs ({len(jobs_for_company)} matching)")
+    return new, digest, repo_new
+
+
+def canada_pass(results, seen, seeded_before, live, now, catchup=False):
+    """#albatross-toronto: matching roles anywhere in Canada from every source, own dedupe.
+    -> (new, backlog). backlog = digest: the channel's first run, a catch-up, or a very large batch."""
     store = seen.setdefault("toronto", {})
+    before = set(store)
     first_run = "channel:toronto" not in seeded_before
     new, backlog = [], []
     # company pages first so their posting link wins over a list's copy of the same role
@@ -120,24 +217,18 @@ def metro_pass(results, seen, seeded_before, live, now):
         src = base.removeprefix("list:") if base.startswith("list:") else None
         src_new = []
         for j in results[key]:
-            label = matches_metro(j, intern_only=src in INTERN_ONLY)
+            label = matches_canada(j, intern_only=src in INTERN_ONLY, canadian_source=src in CA_LISTS)
             if not label:
                 continue
             # lists spell companies differently ("Arlo" / "Arlo Technologies"), so dedupe on the first word
             first_word = norm_name((j.company.split() or [""])[0])
-            keys = (norm_url(j.url), "t:" + first_word + "|" + norm_name(j.title))
-            live.update(keys)
-            if any(k in store for k in keys):
+            title_key = "t:" + first_word + "|" + norm_name(j.title)
+            if is_repeat(store, before, live, now, norm_url(j.url), title_key, key):
                 continue
-            for k in keys:
-                store[k] = now
-            if first_run:
-                backlog.append((j, label))
-            elif key in seeded_before:
+            if first_run or catchup or key in seeded_before:
                 src_new.append((j, label))
-        if len(src_new) > FLOOD_CAP:
-            notify.discord("health", [f"⚠️ `{key}` returned {len(src_new)} new Toronto/Vancouver/Montreal roles at once "
-                                      f"— probably a feed change, suppressed in #albatross-toronto."])
+        if first_run or catchup or len(src_new) > FLOOD_CAP:
+            backlog.extend(src_new)
         else:
             new.extend(src_new)
     return new, backlog
@@ -214,9 +305,11 @@ def main():
     ca_tasks = build_tasks(ca_companies, args.only, CA_LISTS, "ca:") if metro_on else []
     names = {k: n for k, n, _ in tasks + ca_tasks}
     t0 = time.time()
-    all_results, errors = run_all(tasks + ca_tasks)
+    all_results, errors = run_all(tasks + ca_tasks, behind=health["fails"])
     results = {k: v for k, v in all_results.items() if not k.startswith("ca:")}  # everything except the toronto channel
     print(f"fetched {len(all_results)}/{len(tasks) + len(ca_tasks)} sources in {time.time() - t0:.0f}s, {len(errors)} errors")
+    for line in pacer.summary():
+        print(line)
     if args.flood:
         for key, err in sorted(errors.items()):
             print(f"ERROR {key}: {err}")
@@ -230,76 +323,44 @@ def main():
             if norm_name(c["name"]) in indirect:
                 indirect[norm_name(alias)] = c["name"]
 
-    company_new, repo_new = [], []
     live = set()  # every id seen this run; live ids are never pruned
-
-    for key, jobs in results.items():
-        is_list = key.startswith("list:")
-        first = key not in seeded and not args.no_seed
-        src_new = []
-
-        if is_list:
-            for j in jobs:
-                # vansh uses short links, so also dedupe on company+title across lists
-                keys = (norm_url(j.url), "t:" + norm_name(j.company) + "|" + norm_name(j.title))
-                live.update(keys)
-                if any(k in seen["repo"] for k in keys):
-                    continue
-                for k in keys:
-                    seen["repo"][k] = now
-                if not first:
-                    repo_new.append(j)
-            # fallback: listed roles at target companies that have no direct reader
-            cand = []
-            for j in jobs:
-                if norm_name(j.company) in indirect and j.source != "negar":
-                    label = matches(j)
-                    if label:
-                        cand.append((j, label))
-            jobs_for_company = cand
-        else:
-            jobs_for_company = [(j, l) for j in jobs if (l := matches(j))]
-
-        for j, label in jobs_for_company:
-            k = norm_url(j.url) if is_list else j.id
-            live.add(k)
-            if k in seen["company"]:
-                continue
-            seen["company"][k] = now
-            if not first:
-                src_new.append((j, label))
-
-        if len(src_new) > FLOOD_CAP:
-            notify.discord("health", [f"⚠️ `{key}` returned {len(src_new)} 'new' matching roles at once — "
-                                      f"looks like a feed change, suppressed. Check {names.get(key, key)} manually."])
-        else:
-            company_new.extend(src_new)
-        seeded.add(key)
-        if first and not args.no_seed:
-            print(f"seeded {key}: {len(jobs)} jobs ({len(jobs_for_company)} matching)")
+    catchup = not args.no_seed and seen.get("rules", 1) < RULES
+    if args.no_seed:
+        seen.update(company={}, repo={}, toronto={})
+        seeded = set(all_results)
+    company_new, digest, repo_new = company_pass(results, seen, seeded, live, now, indirect, catchup or args.no_seed)
 
     # alerts
-    company_new.sort(key=lambda x: (not x[1].startswith("🔥"), x[0].company))
-    notify.discord("company", [fmt_company(j, l) for j, l in company_new])
+    order = lambda x: (not x[1].startswith("🔥"), x[0].company.lower())
+    company_new.sort(key=order)
+    digest.sort(key=order)
+    lines = [fmt_company(j, l) for j, l in company_new]
+    if digest:
+        lines += [f"# 📦 Open roles you haven't been sent ({len(digest)})"] + [fmt_company(j, l) for j, l in digest]
+    notify.discord("company", lines)
     notify.discord("repo", [fmt_repo(j) for j in repo_new])
     for j, l in company_new[:PUSH_CAP]:
         notify.push(f"{j.company} · {l}", f"{j.title}\n{j.location_text}", j.url)
     if len(company_new) > PUSH_CAP:
         notify.push(f"+{len(company_new) - PUSH_CAP} more intern roles", "See #company-roles on Discord")
-    print(f"new: {len(company_new)} company-roles, {len(repo_new)} repo-feed")
+    if digest:
+        notify.push(f"{len(digest)} intern roles in one batch", "See #company-roles on Discord")
+    print(f"new: {len(company_new)} company-roles (+{len(digest)} in digest), {len(repo_new)} repo-feed")
 
     if metro_on:
-        metro_new, backlog = metro_pass(all_results, seen, seeded_before, live, now)
+        metro_new, backlog = canada_pass(all_results, seen, seeded_before, live, now, catchup or args.no_seed)
         metro_new.sort(key=lambda x: (x[1], x[0].company.lower()))
         backlog.sort(key=lambda x: (x[1], x[0].company.lower()))
         lines = [fmt_company(j, l) for j, l in metro_new]
         if backlog:
-            lines += [f"# 📍 Open right now in Toronto / Vancouver / Montreal ({len(backlog)})"]
+            lines += [f"# 📍 Open in Canada, not sent before ({len(backlog)})"]
             lines += [fmt_company(j, l) for j, l in backlog]
         notify.discord("toronto", lines)
         seeded.update(k for k in all_results if k.startswith("ca:"))
         seeded.add("channel:toronto")
         print(f"toronto: {len(metro_new)} new" + (f", {len(backlog)} backlog" if backlog else ""))
+    if not args.only:
+        seen["rules"] = RULES
 
     for key, err in sorted(errors.items()):
         print(f"ERROR {key}: {err}")
@@ -313,22 +374,26 @@ def main():
         fails.pop(key, None)
     for key, err in errors.items():
         fails[key] = fails.get(key, 0) + 1
-        if fails[key] == FAIL_ALERT_AT or (fails[key] > FAIL_ALERT_AT and fails[key] % 12 == 0):
+        limit = BLOCK_ALERT_AT if blocked(err) else FAIL_ALERT_AT
+        if fails[key] >= limit and (fails[key] - limit) % 13 == 0:
             broken.append(f"🔴 `{key}` ({names.get(key, '')}) failed {fails[key]} runs in a row: {err}")
     # heartbeat every run so silence means "broken", not "nothing new"
     took = time.time() - now
+    n_blocked = sum(blocked(e) for e in errors.values())
     notify.discord("health", [
         f"💓 {datetime.now(timezone.utc).strftime('%H:%M')} UTC — {len(all_results)}/{len(names)} sources OK in {took:.0f}s, "
         f"new: {len(company_new)} company / {len(repo_new)} repo-feed"
-        + (f", {len(errors)} errors" if errors else "")
+        + (f", {n_blocked} boards blocked by Workday (retried next run)" if n_blocked else "")
+        + (f", {len(errors) - n_blocked} errors" if len(errors) > n_blocked else "")
     ] + broken)
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if datetime.now(timezone.utc).hour >= 13 and health.get("last_summary") != today:
         day_ago = now - 86400
         n_company = sum(1 for t in seen["company"].values() if t >= day_ago)
-        n_repo = sum(1 for t in seen["repo"].values() if t >= day_ago)
-        failing = sorted(k for k, n in fails.items() if n >= FAIL_ALERT_AT)
+        n_repo = sum(1 for k, t in seen["repo"].items() if t >= day_ago and not k.startswith(("t:", "s:")))
+        failing = sorted(k for k, n in fails.items()
+                         if n >= (BLOCK_ALERT_AT if blocked(errors.get(k, "")) else FAIL_ALERT_AT))
         notify.discord("health", [
             f"📊 **Daily summary** — {len(all_results)}/{len(names)} sources OK. "
             f"Roles first seen in last 24h: {n_company} company / {n_repo} repo-feed (incl. seeding).",
