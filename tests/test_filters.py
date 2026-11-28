@@ -159,3 +159,9 @@ def test_january_terms_are_not_summer(title):
 def test_us_vancouver_is_not_hot():
     assert location_label(job("x", ["Vancouver, WA"])) == "🇺🇸 US"
     assert location_label(job("x", ["London, ON"])) == "🍁 Canada"
+
+
+def test_laval_france_is_not_canada():
+    assert matches(job("STAGE - Développement logiciel Java - F/H", ["Laval"])) is None
+    assert matches_canada(job("STAGE - Développeur VBA F/H", ["Laval"])) is None
+    assert matches_canada(job("Développeur Java - Stage (F/H)", ["Montréal, Quebec, Canada"])) == "📍 MTL"

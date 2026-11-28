@@ -103,8 +103,18 @@ def is_recognised(location: str) -> bool:
     return any(p.search(location) for p in (CANADA, US, US_STATE, FOREIGN, AMERICAN))
 
 
+FRANCE_TITLE = re.compile(r"\b(F/H|H/F)\b")  # how postings in France are marked; "Laval" is a city there too
+EXPLICIT_CANADA = re.compile(r"canada|qu[eé]bec|,\s*qc\b", re.I)
+
+
+def _posted_in_france(job: Job) -> bool:
+    return bool(FRANCE_TITLE.search(job.title)) and not EXPLICIT_CANADA.search(job.location_text)
+
+
 def location_label(job: Job) -> str | None:
     """Return a display label, or None if the role is outside target locations."""
+    if _posted_in_france(job):
+        return None
     raw = [l.strip() for l in job.locations if l and l.strip()]
     if not raw:
         return "❔"
@@ -135,6 +145,8 @@ AMERICAN = re.compile(r"united states|\busa?\b|u\.s\.", re.I)
 
 def canada_label(job: Job, canadian_source: bool = False) -> str | None:
     """canadian_source: a Canada-only list, so a place we don't recognise is still taken to be in Canada."""
+    if _posted_in_france(job):
+        return None
     raw = [l.strip() for l in job.locations if l and l.strip()]
     canadian = [l for l in raw if is_canada(l)]
     hit = [k for k, pat in METRO.items() if any(pat.search(l) for l in canadian)]
