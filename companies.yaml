@@ -71,7 +71,7 @@
 - {ats: ashby, name: 1Password, slug: 1password}
 - {ats: workday, name: Clio, slug: clio|wd3|ClioCareerSite}
 - {aliases: [Lightspeed Commerce], ats: ashby, name: Lightspeed, slug: lightspeed}
-- {ats: none, name: Coveo}
+- {ats: greenhouse, name: Coveo, slug: coveoen, manual: true}
 - {ats: greenhouse, name: D2L, slug: d2l}
 - {ats: none, name: OpenText}
 - {ats: jibe, name: Kinaxis, slug: kinaxis.jibeapply.com}
@@ -79,7 +79,7 @@
 - {ats: workday, name: BlackBerry, slug: bb|wd3|blackberry}
 - {ats: workday, name: Arctic Wolf, slug: arcticwolf|wd1|External}
 - {ats: ashby, name: Benevity, slug: benevity}
-- {ats: greenhouse, name: Thinkific, slug: thinkific}
+- {ats: ashby, name: Thinkific, slug: thinkific, manual: true}
 - {ats: lever, name: PointClickCare, slug: pointclickcare}
 - {aliases: [ecobee], ats: workday, name: Ecobee, slug: generac|wd5|External}
 - {ats: greenhouse, name: Hootsuite, slug: hootsuite}
