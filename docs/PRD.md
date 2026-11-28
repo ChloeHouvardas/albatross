@@ -1,6 +1,6 @@
 # PRD: Intern Radar
 
-**Goal:** Never miss a Summer 2027 SWE internship. Every new matching role lands in Discord within ~2 hours of being posted.
+**Goal:** Never miss a Summer 2027 SWE internship. Every new matching role lands in Discord within ~2 hours of being posted, between 9am and 9pm Eastern (overnight roles arrive at 9am).
 
 ## Goals
 1. **Catch roles early.** Check ~250 target companies' career pages directly, every 2 hours.
@@ -15,7 +15,7 @@
 - **GitHub lists:** [SimplifyJobs/Summer2027-Internships](https://github.com/SimplifyJobs/Summer2027-Internships) and [vanshb03/Summer2027-Internships](https://github.com/vanshb03/Summer2027-Internships) (both `.github/scripts/listings.json`, same format), and [negarprh/Canadian-Tech-Internships-2027](https://github.com/negarprh/Canadian-Tech-Internships-2027) (README table).
 
 ## What counts as a match (company pages)
-- **Role:** any Summer 2027 software/tech intern role: SWE, backend, frontend, full-stack, mobile (iOS/Android), infrastructure/platform, DevOps/SRE, security, quant (developer/researcher/trader) and "technology" intern programs. No PhD/MBA roles, no other terms, no non-tech roles (mechanical, marketing, sales, HR and similar).
+- **Role:** any Summer 2027 software/tech intern role: SWE, backend, frontend, full-stack, mobile (iOS/Android), infrastructure/platform, DevOps/SRE, security, quant (developer/researcher/trader) and "technology" intern programs. No PhD/MBA roles, no other terms, no QA/test, data/analytics or firmware roles, no non-tech roles (mechanical, marketing, sales, HR and similar).
 - **Location:** anywhere in Canada (Toronto, Vancouver and Montreal labelled 🔥), NYC, Bay Area/California, Seattle or Boston. Anything else is dropped.
 - GitHub list roles skip these filters (see `#repo-feed`).
 
@@ -42,7 +42,7 @@ Auto-apply, a web dashboard, application tracking, or scraping LinkedIn, hiring.
 4. Custom readers: Meta, Apple, Microsoft, remaining quant firms and banks
 
 ## Tech
-Python, GitHub Actions every 2 hours (private repo is fine), seen roles stored in a JSON file in the repo, Discord webhooks and the ntfy topic stored as repo secrets.
+Python, GitHub Actions hourly 9am–9pm Eastern (private repo is fine), seen roles stored in a JSON file in the repo, Discord webhooks and the ntfy topic stored as repo secrets.
 
 ## Companies (all treated equally)
 - **Big tech:** Google, Amazon, Microsoft, Meta, Apple, Netflix, NVIDIA, LinkedIn, Salesforce, Adobe, Oracle, IBM, Intel, AMD, Qualcomm, Cisco, Uber, Airbnb, Tesla, SpaceX, Waymo, Intuit, ServiceNow, Workday, Broadcom, Snap, Spotify, Atlassian
