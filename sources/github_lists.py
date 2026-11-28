@@ -1,4 +1,5 @@
 """Community internship lists -> #repo-feed (unfiltered except for Summer 2027 + still open)."""
+import html
 import re
 
 from jobs import Job, norm_url
@@ -89,6 +90,35 @@ def parse_mtl(md):
     return [Job("mtl", c[0], norm_url(url), c[1], url, [c[4]], extra=c[2]) for c, url in _table_rows(md, 7)]
 
 
+COMMUNITY = "https://raw.githubusercontent.com/eavalos00/canada-internships/HEAD/jobs.json"  # includes new grad
+BOB = "https://raw.githubusercontent.com/Bobwillrule/Canadian-Internship-List/HEAD/docs/data/jobs.json"
+WHOS = "https://raw.githubusercontent.com/whoshiringtech/Canada-Tech-Internships-2027/HEAD/README.md"
+
+
+def eavalos():
+    return [Job("eavalos", x["company"], norm_url(x["url"]), x["title"], x["url"], [x.get("location") or ""])
+            for x in get_json(COMMUNITY)["jobs"]]
+
+
+def bobwillrule():
+    return [Job("bobwillrule", x["company"], norm_url(x["applyUrl"]), html.unescape(x["title"]), x["applyUrl"],
+                [x.get("locationText") or ""])
+            for x in get_json(BOB)["jobs"] if not x.get("hidden")]
+
+
+def parse_whos(md):
+    # | [Company](url) | Role | Location | Posted | [Apply](url) |  — internships come before the new-grad section
+    out = []
+    for c, url in _table_rows(md.split("## New grad")[0], 5):
+        out.append(Job("whos", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", c[0]), norm_url(url),
+                       c[1].replace("\\", ""), url, [c[2]]))
+    return out
+
+
+def whos():
+    return parse_whos(get_text(WHOS))
+
+
 def zapply():
     return parse_zapply(get_text(ZAPPLY))
 
@@ -97,5 +127,6 @@ def mtl():
     return parse_mtl(get_text(MTL))
 
 
-CA_LISTS = {"coawp": coawp, "zapply": zapply, "mtl": mtl}
-INTERN_ONLY = {"simplify", "vansh", "negar", "coawp", "mtl"}  # every row is an internship, even if the title doesn't say so
+CA_LISTS = {"coawp": coawp, "zapply": zapply, "mtl": mtl, "eavalos": eavalos, "bobwillrule": bobwillrule,
+            "whos": whos}
+INTERN_ONLY = {"simplify", "vansh", "negar", "coawp", "mtl", "bobwillrule", "whos"}  # every row is an internship, even if the title doesn't say so

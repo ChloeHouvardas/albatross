@@ -98,6 +98,11 @@ def is_canada(location: str) -> bool:
     return "canada" in location.lower() or not US_STATE.search(location)
 
 
+def is_recognised(location: str) -> bool:
+    """Do we know which country/area this location text refers to?"""
+    return any(p.search(location) for p in (CANADA, US, US_STATE, FOREIGN, AMERICAN))
+
+
 def location_label(job: Job) -> str | None:
     """Return a display label, or None if the role is outside target locations."""
     raw = [l.strip() for l in job.locations if l and l.strip()]

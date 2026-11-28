@@ -4,6 +4,7 @@ python scripts/audit.py full  <dir> [match]   read every Workday/Oracle/SmartRec
 python scripts/audit.py check <dir> [match]   run the readers; list matching roles that are in the full read but not returned
 """
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,7 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from filters import location_label, is_summer_2027, is_target_role, matches_canada  # noqa: E402
+from filters import is_summer_2027, is_target_role, location_label, matches_canada  # noqa: E402
 from jobs import Job  # noqa: E402
 from main import lane  # noqa: E402
 from sources.ats import FETCHERS  # noqa: E402
@@ -106,6 +107,7 @@ def full(outdir, match):
 
 
 def wanted(job):
+    job.locations = ["" if re.match(r"\d+ Locations?$", l) else l for l in job.locations]
     return is_target_role(job.title) and is_summer_2027(job) and (location_label(job) or matches_canada(job))
 
 

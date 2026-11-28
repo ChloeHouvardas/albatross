@@ -26,18 +26,47 @@ def test_ashby_skips_unlisted(monkeypatch):
     assert j.native_id == "y" and j.locations == ["SF", "NYC"]
 
 
-def test_workday_paths_and_multi_location(monkeypatch):
+def fake_workday(monkeypatch, total, facets=(), detail=None):
+    """A board where only page 1 reports the total, like the real API."""
     calls = []
 
-    def fake(url, body, **kw):
-        calls.append(body["searchText"])
-        return {"total": 1, "jobPostings": [{"title": "SWE Intern", "externalPath": "/job/Toronto/SWE-Intern_R123",
-                                             "locationsText": "3 Locations"}]}
-    monkeypatch.setattr(ats, "post_json", fake)
-    jobs = ats.workday("RBC", "rbc|wd3|Site")
-    assert len(jobs) == 1  # deduped across the 3 search queries
-    assert jobs[0].url == "https://rbc.wd3.myworkdayjobs.com/Site/job/Toronto/SWE-Intern_R123"
-    assert jobs[0].locations == [""] and jobs[0].native_id == "R123"
+    def post(url, body, **kw):
+        calls.append((body["searchText"], body["appliedFacets"], body["offset"]))
+        rows = [{"title": "Analyst", "externalPath": f"/job/x/{body['searchText']}{body['appliedFacets']}{i}_R{i}",
+                 "locationsText": "Toronto, ON"} for i in range(body["offset"], min(total, body["offset"] + 20))]
+        return {"total": total if body["offset"] == 0 else 0, "jobPostings": rows, "facets": list(facets)}
+
+    monkeypatch.setattr(ats, "post_json", post)
+    monkeypatch.setattr(ats, "get_json", lambda url, **kw: detail)
+    return calls
+
+
+def test_workday_pages_past_40(monkeypatch):
+    calls = fake_workday(monkeypatch, total=90)
+    assert len(ats.workday("RBC", "rbc|wd3|Site")) == 90
+    assert [c[2] for c in calls] == [0, 20, 40, 60, 80]
+
+
+def test_workday_uses_intern_filter(monkeypatch):
+    facets = [{"facetParameter": "jobFamily", "values": [{"descriptor": "Internal Audit", "id": "no"}]},
+              {"facetParameter": "workerSubType", "values": [{"descriptor": "Intern (Fixed Term)", "id": "yes"}]},
+              {"facetParameter": "locationMainGroup", "values": [
+                  {"facetParameter": "locations", "values": [{"descriptor": "Student Centre", "id": "no"}]}]}]
+    calls = fake_workday(monkeypatch, total=150, facets=facets)
+    ats.workday("TD", "td|wd3|Site")
+    assert [c[2] for c in calls if c[1] == {"workerSubType": ["yes"]}] == list(range(0, 150, 20))
+    assert [c[1] for c in calls if c[1]] == [{"workerSubType": ["yes"]}] * 8
+    assert sum(c[0] == "intern" for c in calls) == 2  # shallow search for untagged roles
+
+
+def test_workday_multi_location_reads_the_posting(monkeypatch):
+    monkeypatch.setattr(ats, "post_json", lambda url, body, **kw: {"total": 1, "jobPostings": [
+        {"title": "Software Engineer Intern", "externalPath": "/job/Toronto/SWE-Intern_R123", "locationsText": "3 Locations"}]})
+    monkeypatch.setattr(ats, "get_json", lambda url, **kw: {"jobPostingInfo": {
+        "location": "Toronto, Ontario", "country": {"descriptor": "Canada"}, "additionalLocations": ["Montréal, Québec"]}})
+    [j] = ats.workday("RBC", "rbc|wd3|Site")
+    assert j.url == "https://rbc.wd3.myworkdayjobs.com/Site/job/Toronto/SWE-Intern_R123" and j.native_id == "R123"
+    assert j.locations == ["Toronto, Ontario, Canada", "Montréal, Québec"]
 
 
 def test_negar_readme():
@@ -127,3 +156,32 @@ def test_ibm_search(monkeypatch):
         "field_keyword_19": "Toronto, CA", "field_keyword_18": "Internship"}}]}})
     [j] = custom.ibm("IBM")
     assert (j.native_id, j.locations) == ("1", ["Toronto, CA"])
+
+
+def test_oracle_pages_past_200(monkeypatch):
+    def fake(url, **kw):
+        offset = int(url.split("offset=")[1].split(",")[0])
+        rows = [{"Id": str(i), "Title": "x", "PrimaryLocation": "Toronto, ON, Canada"} for i in range(offset, min(450, offset + 200))]
+        return {"items": [{"TotalJobsCount": 450, "requisitionList": rows}]}
+    monkeypatch.setattr(ats, "get_json", fake)
+    assert len(ats.oracle("JPM", "h|CX")) == 450
+
+
+def test_ukg(monkeypatch):
+    monkeypatch.setattr(ats, "post_json", lambda url, body, **kw: {"totalCount": 1, "opportunities": [
+        {"Id": "abc", "Title": "Software Developer Intern", "PostedDate": "2026-11-23T23:23:51Z", "Locations": [
+            {"Address": {"City": "Brampton", "State": {"Code": "ON"}, "Country": {"Name": "Canada"}}}]}]})
+    [j] = ats.ukg("MDA", "T|G")
+    assert j.locations == ["Brampton, ON, Canada"] and j.url.endswith("/T/JobBoard/G/OpportunityDetail?opportunityId=abc")
+
+
+def test_whos_readme_skips_new_grad_and_closed():
+    md = """| Company | Role | Location | Posted | Apply |
+|---|---|---|---|---|
+| [Tecsys Inc.](https://w/t) | Intern - Developer | Montreal | 3d | [Apply](https://apply.workable.com/j/D61) |
+| [AON3D](https://w/a) | Software Developer Intern | Montreal | 8d | 🚧 Closed |
+## New grad and entry level
+| [Stripe](https://w/s) | Software Engineer, New Grad | Toronto | 1d | [Apply](https://s/1) |
+"""
+    [j] = github_lists.parse_whos(md)
+    assert (j.company, j.title, j.locations) == ("Tecsys Inc.", "Intern - Developer", ["Montreal"])
