@@ -165,3 +165,16 @@ def test_laval_france_is_not_canada():
     assert matches(job("STAGE - Développement logiciel Java - F/H", ["Laval"])) is None
     assert matches_canada(job("STAGE - Développeur VBA F/H", ["Laval"])) is None
     assert matches_canada(job("Développeur Java - Stage (F/H)", ["Montréal, Quebec, Canada"])) == "📍 MTL"
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("Stage informatique au Centre Vidéotron", True),
+    ("STAGE – Développement logiciel", True),
+    ("Développeur.se Java - Stage (F/H)", True),
+    ("Développeur Web (stage)", True),
+    ("Un stage en développement logiciel", True),
+    ("Fluid Systems Engineer III – New Glenn Third Stage (GS3)", False),
+    ("Software Engineer, Growth Stage Platform", False),
+])
+def test_french_stage(title, ok):
+    assert is_target_role(title) is ok

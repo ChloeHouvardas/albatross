@@ -3,7 +3,9 @@ import re
 
 from jobs import Job
 
-INTERN = re.compile(r"\bintern(ship)?s?\b|\bco[- ]?op\b|\bsummer (analyst|engineer|developer|internship)\b|\bstagiaire\b|\bstage\b", re.I)
+INTERN = re.compile(r"\bintern(ship)?s?\b|\bco[- ]?op\b|\bsummer (analyst|engineer|developer|internship)\b|\bstagiaire\b|"
+    # French "stage" = internship; English "Third Stage" / "Growth Stage" is not
+    r"(^|[-–—(/,:|]\s*)stage\b|\bstage\s+(en|de|d['’]|informatique|été)", re.I)
 STUDENT = re.compile(r"\bstudent\b|\bétudiant|\bplacement\b", re.I)  # counts as an internship only with a SOFTWARE title
 # Unmistakably a software job: team words in the same title ("Quality and Infrastructure", "Marketing Platform") don't reject it.
 SOFTWARE = re.compile(
