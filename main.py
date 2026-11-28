@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 import notify
-from filters import is_summer_2027, matches, matches_metro
+from filters import matches, matches_canada
 from jobs import Job, norm_url
 from sources import custom
 from sources.ats import FETCHERS
@@ -137,7 +137,7 @@ def metro_pass(results, seen, seeded_before, live, now):
         src = base.removeprefix("list:") if base.startswith("list:") else None
         src_new = []
         for j in results[key]:
-            label = matches_metro(j, intern_only=src in INTERN_ONLY)
+            label = matches_canada(j, intern_only=src in INTERN_ONLY, canadian_source=src in CA_LISTS)
             if not label:
                 continue
             # lists spell companies differently ("Arlo" / "Arlo Technologies"), so dedupe on the first word

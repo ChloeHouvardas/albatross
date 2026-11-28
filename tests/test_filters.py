@@ -1,6 +1,6 @@
 import pytest
 
-from filters import is_summer_2027, is_target_role, location_label, matches, matches_metro
+from filters import canada_label, is_summer_2027, is_target_role, location_label, matches, matches_canada
 from jobs import Job
 
 
@@ -84,16 +84,78 @@ def test_matches_end_to_end():
     (["Toronto, ON"], "📍 TOR"),
     (["Mississauga, Canada"], "📍 TOR"),
     (["Burnaby, BC", "Montréal, QC"], "📍 VAN/MTL"),
-    (["Waterloo, ON"], None),
-    (["Ottawa, ON", "Remote"], None),
+    (["Waterloo, ON"], "🍁 Canada"),
+    (["Ottawa, ON", "Remote"], "🍁 Canada"),
+    (["Kanata"], "🍁 Canada"),
+    (["London, ON"], "🍁 Canada"),
+    (["Remote, Canada"], "🍁 Canada"),
     (["London, UK", "Toronto, ON"], "📍 TOR"),
+    (["London, UK"], None),
+    (["Waterloo, IA"], None),
+    (["Vancouver, WA"], None),
+    (["Mountain View, CA"], None),
+    (["Remote"], None),
 ])
-def test_metro_label(locs, label):
-    assert matches_metro(job("Software Engineer Intern", locs)) == label
+def test_canada_label(locs, label):
+    assert matches_canada(job("Software Engineer Intern", locs)) == label
 
 
-def test_metro_intern_only_lists():
+def test_canadian_list_keeps_unknown_places():
+    assert canada_label(job("x", ["Chalk River"]), canadian_source=True) == "🍁 Canada"
+    assert canada_label(job("x", ["Chalk River"])) is None
+    assert canada_label(job("x", ["Austin, TX"]), canadian_source=True) is None
+
+
+def test_list_rows_count_as_internships():
     j = job("Software Developer", ["Toronto, ON"], extra="Summer 2027")
-    assert matches_metro(j) is None
-    assert matches_metro(j, intern_only=True) == "📍 TOR"
-    assert matches_metro(job("Software Developer Intern", ["Montreal, QC"], extra="Winter 2027")) is None
+    assert matches_canada(j) is None
+    assert matches_canada(j, intern_only=True) == "📍 TOR"
+    assert matches_canada(job("Software Developer Intern", ["Montreal, QC"], extra="Winter 2027")) is None
+
+
+# real titles that used to be dropped
+@pytest.mark.parametrize("title", [
+    "Développeur Logiciels (Stagiaire), Automatisation des tests (l'été 2027)",
+    "Stagiaire - Développeur Full Stack",
+    "Stagiaire spécialiste de l’intégration en cybersécurité",
+    "Stagiaire  - Intelligence artificielle",
+    "Stagiaire - Développeur",
+    "Web Developer Co-op, Quality and Infrastructure",
+    "SmartVu Developer Co-op, Quality and Infrastructure",
+    "Software Engineer Intern, Marketing Platform",
+    "Software Developer Student",
+    "Software Developer Co op",
+    "AI Developer Intern",
+    "Forward Deployed Engineer Intern",
+])
+def test_previously_missed(title):
+    assert is_target_role(title), title
+
+
+@pytest.mark.parametrize("title", [
+    "QA Tester Intern",
+    "Intern Software Developer Quality Assurance",
+    "Software Validation Engineering Intern",
+    "Data Analyst Intern",
+    "Data Science Intern",
+    "Firmware Development Intern",
+    "Student Success Coordinator",
+    "PhD Software Engineer Intern",
+])
+def test_still_excluded(title):
+    assert not is_target_role(title), title
+
+
+@pytest.mark.parametrize("title", [
+    "AI Intern, Applied & Agentic AI (December 2026 to April 2027)",
+    "TD Internship – Global Markets Credit (January to June 2027)",
+    "Software Developer Intern (Jan - Apr 2027)",
+    "Hiver 2027 - Stagiaire en développement logiciel",
+])
+def test_january_terms_are_not_summer(title):
+    assert not is_summer_2027(job(title))
+
+
+def test_us_vancouver_is_not_hot():
+    assert location_label(job("x", ["Vancouver, WA"])) == "🇺🇸 US"
+    assert location_label(job("x", ["London, ON"])) == "🍁 Canada"
