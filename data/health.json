@@ -1,9 +1,14 @@
 {
  "fails": {
+  "ashby:cursor": 1,
   "ashby:f7d8749a-72d6-407c-bf98-292ea630c73a": 1,
   "ca:greenhouse:aperaaiinc": 20,
+  "ca:workday:pg|wd5|1000": 1,
   "custom:citadel": 1,
-  "custom:citadel_securities": 1
+  "custom:citadel_securities": 1,
+  "workday:arcticwolf|wd1|External": 1,
+  "workday:bloomenergy|wd1|bloomenergycareers": 1,
+  "workday:cmegroup|wd1|cme_careers": 1
  },
  "last_summary": "2026-11-30"
 }
