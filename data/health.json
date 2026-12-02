@@ -1,11 +1,26 @@
 {
  "fails": {
-  "ashby:cursor": 14,
+  "ashby:cursor": 15,
   "ashby:f7d8749a-72d6-407c-bf98-292ea630c73a": 1,
   "ca:greenhouse:aperaaiinc": 20,
+  "ca:workday:fairstone|wd3|FairstoneCareers": 1,
+  "ca:workday:mcgill|wd3|McGill_Careers": 1,
+  "ca:workday:onehealthineers|wd3|SHSJB": 1,
+  "ca:workday:parsons|wd5|search": 1,
+  "ca:workday:pg|wd5|1000": 1,
+  "ca:workday:saputo|wd5|Saputo_External_Careers": 1,
+  "ca:workday:slihrms|wd3|careers": 1,
   "custom:citadel": 1,
   "custom:citadel_securities": 1,
-  "greenhouse:xai": 12
+  "greenhouse:xai": 13,
+  "workday:applebank|wd5|applebankcareers": 1,
+  "workday:badgermeter|wd5|US_CareerSite": 1,
+  "workday:barclays|wd3|External_Career_Site_Barclays": 1,
+  "workday:bmo|wd3|Privileged": 1,
+  "workday:cbrands|wd5|CBI_External_Careers": 1,
+  "workday:gevernova|wd5|vernova_externalsite": 1,
+  "workday:hpe|wd5|jobsathpe": 1,
+  "workday:lumentum|wd5|LITE": 1
  },
  "last_summary": "2026-12-01"
 }
