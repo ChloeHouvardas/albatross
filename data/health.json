@@ -1,18 +1,18 @@
 {
  "fails": {
-  "ashby:cursor": 145,
+  "ashby:cursor": 146,
   "ashby:f7d8749a-72d6-407c-bf98-292ea630c73a": 1,
-  "ashby:parabola-io": 31,
-  "ashby:the-robotics-company": 103,
+  "ashby:parabola-io": 32,
+  "ashby:the-robotics-company": 104,
   "ca:greenhouse:aperaaiinc": 20,
   "custom:citadel": 1,
   "custom:citadel_securities": 1,
-  "greenhouse:amca": 53,
-  "greenhouse:drivewealth": 22,
-  "greenhouse:hs": 38,
-  "greenhouse:xai": 143,
-  "oracle:jpmc.fa.oraclecloud.com|CX_1001": 2,
-  "workable:twgai": 74
+  "greenhouse:amca": 54,
+  "greenhouse:drivewealth": 23,
+  "greenhouse:hs": 39,
+  "greenhouse:xai": 144,
+  "oracle:jpmc.fa.oraclecloud.com|CX_1001": 3,
+  "workable:twgai": 75
  },
  "last_summary": "2026-12-11"
 }
