@@ -1,17 +1,17 @@
 {
  "fails": {
-  "ashby:cursor": 190,
+  "ashby:cursor": 191,
   "ashby:f7d8749a-72d6-407c-bf98-292ea630c73a": 1,
-  "ashby:parabola-io": 76,
-  "ashby:the-robotics-company": 148,
+  "ashby:parabola-io": 77,
+  "ashby:the-robotics-company": 149,
   "ca:greenhouse:aperaaiinc": 20,
   "custom:citadel": 1,
   "custom:citadel_securities": 1,
-  "greenhouse:amca": 98,
-  "greenhouse:drivewealth": 67,
-  "greenhouse:hs": 83,
-  "greenhouse:xai": 188,
-  "workable:twgai": 119
+  "greenhouse:amca": 99,
+  "greenhouse:drivewealth": 68,
+  "greenhouse:hs": 84,
+  "greenhouse:xai": 189,
+  "workable:twgai": 120
  },
  "last_summary": "2026-12-15"
 }
