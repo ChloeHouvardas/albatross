@@ -1,25 +1,25 @@
 {
  "fails": {
-  "ashby:cursor": 275,
+  "ashby:cursor": 276,
   "ashby:f7d8749a-72d6-407c-bf98-292ea630c73a": 1,
-  "ashby:parabola-io": 161,
-  "ashby:the-robotics-company": 233,
+  "ashby:parabola-io": 162,
+  "ashby:the-robotics-company": 234,
   "ca:greenhouse:aperaaiinc": 20,
   "custom:citadel": 1,
   "custom:citadel_securities": 1,
-  "greenhouse:amca": 183,
-  "greenhouse:drivewealth": 152,
-  "greenhouse:hs": 168,
-  "greenhouse:xai": 273,
-  "icims:careers-sig.icims.com": 62,
-  "jibe:blackhawknetwork.jibeapply.com": 62,
-  "jibe:careers.amd.com": 62,
-  "jibe:careers.garmin.com": 62,
-  "jibe:ice.jibeapply.com": 62,
-  "jibe:kinaxis.jibeapply.com": 62,
-  "jibe:peraton.jibeapply.com": 62,
-  "jibe:publicisgroupe.jibeapply.com": 62,
-  "workable:twgai": 204
+  "greenhouse:amca": 184,
+  "greenhouse:drivewealth": 153,
+  "greenhouse:hs": 169,
+  "greenhouse:xai": 274,
+  "icims:careers-sig.icims.com": 63,
+  "jibe:blackhawknetwork.jibeapply.com": 63,
+  "jibe:careers.amd.com": 63,
+  "jibe:careers.garmin.com": 63,
+  "jibe:ice.jibeapply.com": 63,
+  "jibe:kinaxis.jibeapply.com": 63,
+  "jibe:peraton.jibeapply.com": 63,
+  "jibe:publicisgroupe.jibeapply.com": 63,
+  "workable:twgai": 205
  },
- "last_summary": "2026-12-21"
+ "last_summary": "2026-12-22"
 }
