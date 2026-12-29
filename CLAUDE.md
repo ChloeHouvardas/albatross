@@ -3,7 +3,7 @@
 Personal project. Spec: `docs/PRD.md`. Goal over structure: catch every Summer 2027 SWE intern role fast.
 
 ## How it works
-GitHub Actions (`.github/workflows/radar.yml`) runs `main.py` hourly 9am–9pm Eastern via a self-dispatching loop (`-f chain=true`; GitHub cron is unreliable here, kept as backup; manual runs ignore the window): fetch sources concurrently (Workday paced per server, `sources/http.py`) → filter → dedupe against `data/seen.json` → Discord + ntfy → commit `data/` back.
+GitHub Actions (`.github/workflows/radar.yml`) runs `main.py` once a day at 9:17 AM Eastern (GitHub cron, which can start late; manual runs work any time): fetch sources concurrently (Workday paced per server, `sources/http.py`) → filter → dedupe against `data/seen.json` → Discord + ntfy → commit `data/` back.
 - `sources/ats.py` — greenhouse, lever, ashby, workday, smartrecruiters, workable, bamboohr, recruitee, oracle, jibe, ukg. `fn(company, slug) -> list[Job]`. Workday reads each board's intern/student filter (keyword search alone misses roles); Oracle and SmartRecruiters read whole boards.
 - `sources/custom.py` — amazon, google, apple, ibm, deshaw (citadel readers exist but Citadel 403s GitHub Actions IPs → lists). Microsoft/Qualcomm/PayPal use `eightfold_pcsx` in ats.py. Meta/Tesla/Shopify/SAP/Coveo etc. are JS-only with private APIs → covered via GitHub lists.
 - `sources/github_lists.py` — Simplify, vanshb03, negarprh → `#repo-feed` (unfiltered). Matching list roles for companies with **no direct reader** are also forwarded to `#company-roles`.

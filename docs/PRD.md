@@ -1,9 +1,9 @@
 # PRD: Intern Radar
 
-**Goal:** Never miss a Summer 2027 SWE internship. Every new matching role lands in Discord within ~2 hours of being posted, between 9am and 9pm Eastern (overnight roles arrive at 9am).
+**Goal:** Never miss a Summer 2027 SWE internship. Every new matching role lands in Discord within a day of being posted, via one run a day at 9:17 AM Eastern.
 
 ## Goals
-1. **Catch roles early.** Check ~250 target companies' career pages directly, every 2 hours.
+1. **Catch roles early.** Check ~250 target companies' career pages directly, once a day at 9:17 AM Eastern.
 2. **Miss nothing.** Also pull every Summer 2027 listing from the big GitHub internship lists.
 3. **Notify on everything.** Every matching role from any listed company gets a phone push and a Discord post. No company is ranked above another.
 4. **No noise.** Each role alerts once, and the first run doesn't flood me with existing roles.
@@ -27,7 +27,7 @@
 | `#bot-health` | A source keeps failing; daily summary |
 
 ## Done when
-- A new role at any listed company triggers a phone push and a Discord post within one 2-hour cycle.
+- A new role at any listed company triggers a phone push and a Discord post in the next daily run (9:17 AM Eastern).
 - No role alerts twice in the same channel.
 - I can add a company by adding its name to `companies.yaml`.
 - I get told when a source breaks.
@@ -42,7 +42,7 @@ Auto-apply, a web dashboard, application tracking, or scraping LinkedIn, hiring.
 4. Custom readers: Meta, Apple, Microsoft, remaining quant firms and banks
 
 ## Tech
-Python, GitHub Actions hourly 9am–9pm Eastern (private repo is fine), seen roles stored in a JSON file in the repo, Discord webhooks and the ntfy topic stored as repo secrets.
+Python, GitHub Actions once a day at 9:17 AM Eastern (private repo is fine), seen roles stored in a JSON file in the repo, Discord webhooks and the ntfy topic stored as repo secrets.
 
 ## Companies (all treated equally)
 - **Big tech:** Google, Amazon, Microsoft, Meta, Apple, Netflix, NVIDIA, LinkedIn, Salesforce, Adobe, Oracle, IBM, Intel, AMD, Qualcomm, Cisco, Uber, Airbnb, Tesla, SpaceX, Waymo, Intuit, ServiceNow, Workday, Broadcom, Snap, Spotify, Atlassian
